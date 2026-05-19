@@ -176,7 +176,7 @@ use core::starknet::storage::{StoragePointerReadAccess, StoragePointerWriteAcces
              assert(current_time <= proposal.deadline, 'Voting period ended');
 
               let existing_vote = self.votes.entry((proposal_id, caller)).read();
-                assert(existing_vote.voted == false, "voted already");
+                assert(existing_vote.voted == false, 'voted already');
 
                 /// voting_power
             let vote_receipt = VoteReceipt {
@@ -191,12 +191,56 @@ use core::starknet::storage::{StoragePointerReadAccess, StoragePointerWriteAcces
 
              let current_count = self.vote_counts.entry(proposal_id).read();
 
-            //self.vote_counts.entry((proposal_id, choice)).write(current_count + 1);
+             self.vote_counts.entry(proposal_id).write(current_count + 1);
+
+               self.emit(VoteCast {
+                proposal_id: proposal_id,
+                voter: caller,
+                choice: choice,
+                voting_power: current_count + 1,
+            });
+
+            true
         }
         
+            fn change_vote(ref self: ContractState, proposal_id: u128, new_choice: VoteChoice) -> bool {
+            let caller = get_caller_address();
+            let current_time = get_block_timestamp();
+            
+            let proposal = self.Proposals.entry(proposal_id).read();
+            assert(proposal.id == proposal_id, 'Proposal does not exist');
+            assert(proposal.is_active == true, 'Proposal not active');
+            assert(current_time <= proposal.deadline, 'Voting period ended');
+
+             let existing_vote = self.votes.entry((proposal_id, caller)).read();
+             assert(existing_vote.choice != new_choice, 'Same choice');
+
+              let old_count = self.vote_counts.entry(proposal_id).read();
+
+              self.vote_counts
+                .entry(proposal_id)
+                .write(old_count - 1);
+
+            let mut updated_vote = existing_vote;
+            updated_vote.choice = new_choice;
+            updated_vote.timestamp = current_time;
+            self.votes.entry((proposal_id, caller)).write(updated_vote);
+
+              self.emit(VoteChanged {
+                proposal_id: proposal_id,
+                voter: caller,
+                old_choice: existing_vote.choice,
+                new_choice: new_choice,
+            });
+            
+            true
+                
+            }
+
+            
           
      }
 
-
+  
 
 }
