@@ -28,7 +28,7 @@ pub enum VoteChoice {
     Abstain,
 }
 
-#[derive(Copy, Drop, Serde, starknet::Store)]
+#[derive( Drop, Serde, starknet::Store)]
 pub struct Proposal {
     pub id: u128,
     pub description: ByteArray,
@@ -43,8 +43,9 @@ pub struct VoteReceipt {
     pub voter: ContractAddress,
     pub proposal_id: u128,
     pub choice: VoteChoice,
-    pub voting_power: u256,
+    //pub voting_power: u256,
     pub timestamp: u64,
+    pub voted:bool
 }
 
 #[starknet::contract]
@@ -52,7 +53,7 @@ pub struct VoteReceipt {
 pub mod VotingContract {
     use starknet::storage::StoragePathEntry;
 use starknet::{get_caller_address, get_block_timestamp};
-use core::starknet::storage::{StoragePointerReadAccess, StoragePointerWriteAccess,};
+use core::starknet::storage::{StoragePointerReadAccess, StoragePointerWriteAccess, StorageMapReadAccess, StorageMapWriteAccess, Map};
     use core::starknet::ContractAddress;
     use core::num::traits::Zero;
     use super::{VoteChoice, Proposal, VoteReceipt};
@@ -63,7 +64,7 @@ use core::starknet::storage::{StoragePointerReadAccess, StoragePointerWriteAcces
         next_proposal_id: u128,
         proposal_count: u128,
         votes: LegacyMap::<(u128, ContractAddress), VoteReceipt>,
-        vote_counts: LegacyMap::<(u128, VoteChoice), u256>,
+        vote_counts: Map<u128, u256>,
         token_balances: LegacyMap::<ContractAddress, u256>,
         owner: ContractAddress,
      }
@@ -81,7 +82,6 @@ use core::starknet::storage::{StoragePointerReadAccess, StoragePointerWriteAcces
     struct ProposalCreated {
         #[key]
         proposal_id: u128,
-        description: ByteArray,
         deadline: u64,
         creator: ContractAddress,
     }
@@ -150,15 +150,49 @@ use core::starknet::storage::{StoragePointerReadAccess, StoragePointerWriteAcces
 
              self.emit(ProposalCreated {
                 proposal_id: proposal_id,
-                description: proposal.description,
                 deadline: deadline,
                 creator: caller,
             });
 
             proposal_id
             }
-
             
+        fn get_proposal(self:@ContractState, proposal_id: u128) -> Proposal{
+             self.Proposals.entry(proposal_id).read()
+        }
+
+        fn get_proposal_count(self: @ContractState) -> u128{
+            self.proposal_count.read()
+        }
+        
+        fn vote(ref self: ContractState, proposal_id: u128, choice: VoteChoice) -> bool {
+            let caller = get_caller_address();
+            let current_time = get_block_timestamp();
+
+            let mut proposal = self.Proposals.entry(proposal_id).read();
+             assert(proposal.id == proposal_id, 'Proposal does not exist');
+             assert(proposal.is_active == true, 'Proposal not active');
+             assert(proposal.is_executed == false, 'Proposal already executed');
+             assert(current_time <= proposal.deadline, 'Voting period ended');
+
+              let existing_vote = self.votes.entry((proposal_id, caller)).read();
+                assert(existing_vote.voted == false, "voted already");
+
+                /// voting_power
+            let vote_receipt = VoteReceipt {
+                voter: caller,
+                proposal_id: proposal_id,
+                choice: choice,
+                timestamp: current_time,
+                voted:true
+            };
+
+             self.votes.entry((proposal_id, caller)).write(vote_receipt);
+
+             let current_count = self.vote_counts.entry(proposal_id).read();
+
+            //self.vote_counts.entry((proposal_id, choice)).write(current_count + 1);
+        }
         
           
      }
